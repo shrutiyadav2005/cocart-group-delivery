@@ -199,7 +199,7 @@ export class DeliveryService {
         await tx.execute(`UPDATE orders SET status = 'DELIVERED' WHERE id = $1`, [orderId]);
 
         const existingNotif = await tx.queryOne<{ id: string }>(
-          `SELECT id FROM notifications WHERE user_id = $1 AND type = 'DELIVERY_COMPLETED' AND metadata LIKE $2`,
+          `SELECT id FROM notifications WHERE user_id = $1 AND type = 'DELIVERY_COMPLETED' AND metadata::text LIKE $2`,
           [order.user_id, `%${orderId}%`]
         );
         if (!existingNotif) {

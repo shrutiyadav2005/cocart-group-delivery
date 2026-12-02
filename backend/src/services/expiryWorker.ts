@@ -372,7 +372,7 @@ export class ExpiryWorker {
       orderStatus: string
     ) => {
       const existing = await tx.queryOne<{ id: string }>(
-        `SELECT id FROM notifications WHERE user_id = $1 AND type = $2 AND metadata LIKE $3`,
+        `SELECT id FROM notifications WHERE user_id = $1 AND type = $2 AND metadata::text LIKE $3`,
         [ord.user_id, type, `%${ord.id}%`]
       );
       if (existing) return;
