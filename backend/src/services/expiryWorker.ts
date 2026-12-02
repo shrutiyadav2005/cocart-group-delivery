@@ -484,7 +484,7 @@ export class ExpiryWorker {
                   p.id as package_id, p.token, p.packed_at, p.delivered_at
            FROM orders o
            LEFT JOIN packages p ON p.order_id = o.id
-           WHERE o.id = $1${tx.forUpdate()}`,
+           WHERE o.id = $1${tx.isPostgres ? ' FOR UPDATE OF o' : tx.forUpdate()}`,
           [row.id]
         );
         if (!ord || ord.status === 'DELIVERED' || ord.status === 'CANCELLED') return null;
