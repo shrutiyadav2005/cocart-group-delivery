@@ -1,17 +1,9 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { KeyRound, LogIn, ShoppingBag, Sparkles } from 'lucide-react';
+import { KeyRound, LogIn, ShoppingBag } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { api, extractErrorMessage } from '../lib/api';
-
-const DEMO_ACCOUNTS = [
-  { label: 'Anushka (Student)', email: 'anushka@campus.edu' },
-  { label: 'Shruti (Student)', email: 'shruti@campus.edu' },
-  { label: 'Mahak (Student)', email: 'mahak@campus.edu' },
-  { label: 'Packaging Admin', email: 'admin@cocart.local' },
-  { label: 'Delivery Partner', email: 'delivery@cocart.local' },
-];
 
 export const LoginPage: React.FC = () => {
   const { login } = useAuth();
@@ -175,29 +167,6 @@ export const LoginPage: React.FC = () => {
               Create student account
             </Link>
           </p>
-        </div>
-
-        {/* Dev Demo Quick-Fill */}
-        <div className="bg-amber-50/70 rounded-2xl border border-amber-200/80 p-4">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900 mb-2">
-            <Sparkles className="w-3.5 h-3.5 text-brand-600" />
-            Prototype Quick-Fill Demo Accounts (Password: Password123!)
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {DEMO_ACCOUNTS.map((acc) => (
-              <button
-                key={acc.email}
-                type="button"
-                onClick={() => {
-                  setEmail(acc.email);
-                  setPassword('Password123!');
-                }}
-                className="px-2.5 py-1 rounded-lg bg-white border border-amber-200 hover:border-brand-400 text-[11px] font-semibold text-slate-700 transition"
-              >
-                {acc.label}
-              </button>
-            ))}
-          </div>
         </div>
       </div>
     </div>
