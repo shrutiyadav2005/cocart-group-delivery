@@ -46,6 +46,11 @@ export class PgStore implements DbClient {
         ? undefined
         : { rejectUnauthorized: false },
       max: 15,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 15000,
+    });
+    this.pool.on('error', (err) => {
+      console.error('[CoCart PG Pool Error]', err.message);
     });
     this.runner = new PgRunner(this.pool);
   }
@@ -55,6 +60,14 @@ export class PgStore implements DbClient {
   }
 
   async init(): Promise<void> {
+    // Skip redundant seed queries on fast restarts if products already exist
+    const countRow = await this.queryOne<{ cnt: string | number }>(
+      'SELECT COUNT(*) as cnt FROM products'
+    );
+    if (countRow && Number(countRow.cnt) > 0) {
+      return;
+    }
+
     // Ensure products are seeded if migrations were run without seed SQL
     const now = new Date().toISOString();
     for (const p of SEED_PRODUCTS) {
