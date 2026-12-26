@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { io as ioc, Socket } from 'socket.io-client';
 import { createApp } from '../app.js';
+import { createCorsOriginValidator } from '../config/env.js';
 import { DbClient } from '../db/dbClient.js';
 import { SqliteStore } from '../db/sqliteStore.js';
 import { SEED_PRODUCTS } from '../db/seed.js';
@@ -592,9 +593,20 @@ describe('Instamart Group Delivery System - Complete Business Rules & Concurrenc
       .set('Authorization', `Bearer ${c2.token}`);
     expect(feesCheck.body.total_pending_amount).toBe(30);
 
-    // Clean up c1/c3 group by timing out its payment window
-    await db.execute('UPDATE groups SET payment_deadline = $1 WHERE id = $2', [
-      new Date(Date.now() - 1000).toISOString(),
+    // Remaining 2 members (c1 & c3) pay their ₹45 shares and confirm g1Id -> c2's ₹30 fee remains PENDING!
+    await request(app)
+      .post('/api/payments/simulate')
+      .set('Authorization', `Bearer ${c1.token}`)
+      .send({ group_id: g1Id, simulate_outcome: 'SUCCESS' });
+    const payC3 = await request(app)
+      .post('/api/payments/simulate')
+      .set('Authorization', `Bearer ${c3.token}`)
+      .send({ group_id: g1Id, simulate_outcome: 'SUCCESS' });
+    expect(payC3.body.order_confirmed).toBe(true);
+
+    // Complete g1Id simulated delivery so c3 can create g2Id
+    await db.execute('UPDATE orders SET created_at = $1 WHERE group_id = $2', [
+      new Date(Date.now() - 31_000).toISOString(),
       g1Id,
     ]);
     await expiryWorker.processDueTransitions(g1Id);
@@ -1143,5 +1155,99 @@ describe('Instamart Group Delivery System - Complete Business Rules & Concurrenc
       .get('/api/orders')
       .set('Authorization', `Bearer ${solo.token}`);
     expect(listOrders.body.orders.length).toBe(2);
+  });
+
+  it('44. In a 2-member group, if one member leaves after joining deadline, the paid member is refunded and the leaving member gets NO penalty (and both can re-order)', async () => {
+    const p1 = await registerStudent('TwoHost', 'two1@test.edu');
+    const p2 = await registerStudent('TwoPeer', 'two2@test.edu');
+
+    await request(app)
+      .post('/api/cart/items')
+      .set('Authorization', `Bearer ${p1.token}`)
+      .send({ product_id: prodB.id, quantity: 1 }); // 160
+    await request(app)
+      .post('/api/cart/items')
+      .set('Authorization', `Bearer ${p2.token}`)
+      .send({ product_id: prodA.id, quantity: 2 }); // 90
+
+    const gRes = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${p1.token}`)
+      .send({ selected_duration_minutes: 10, title: 'Two Member Group' });
+    const groupId = gRes.body.group.id;
+
+    const reqP2 = await request(app)
+      .post(`/api/groups/${groupId}/join-request`)
+      .set('Authorization', `Bearer ${p2.token}`);
+    await request(app)
+      .patch(`/api/join-requests/${reqP2.body.request.id}/approve`)
+      .set('Authorization', `Bearer ${p1.token}`);
+    await request(app)
+      .post(`/api/groups/${groupId}/close-joining`)
+      .set('Authorization', `Bearer ${p1.token}`);
+
+    // p1 pays first
+    const payP1 = await request(app)
+      .post('/api/payments/simulate')
+      .set('Authorization', `Bearer ${p1.token}`)
+      .send({ group_id: groupId, simulate_outcome: 'SUCCESS' });
+    expect(payP1.status).toBe(200);
+    expect(payP1.body.payment.payment_status).toBe('PAID');
+
+    // p2 leaves after joining deadline in this 2-member group -> group cancels, p1 refunded, p2 has ₹0 penalty!
+    const leaveP2 = await request(app)
+      .post(`/api/groups/${groupId}/leave`)
+      .set('Authorization', `Bearer ${p2.token}`);
+    expect(leaveP2.status).toBe(200);
+    expect(leaveP2.body.cancellation_fee_charged).toBe(0);
+    expect(leaveP2.body.group_status).toBe('CANCELLED');
+
+    const p1PayCheck = await request(app)
+      .get(`/api/payments/${payP1.body.payment.id}`)
+      .set('Authorization', `Bearer ${p1.token}`);
+    expect(p1PayCheck.body.payment.payment_status).toBe('REFUNDED');
+
+    const p2Fees = await request(app)
+      .get('/api/cancellation-fees')
+      .set('Authorization', `Bearer ${p2.token}`);
+    expect(p2Fees.body.total_pending_amount).toBe(0);
+
+    // p1 can immediately form a new group or order individually
+    const indRes = await request(app)
+      .post('/api/orders/individual')
+      .set('Authorization', `Bearer ${p1.token}`)
+      .send({ simulate_outcome: 'SUCCESS' });
+    expect(indRes.status).toBe(201);
+  });
+
+  it('45. CORS validator normalizes slashes/Vercel preview origins and readiness guard returns 503 while DB warms up', async () => {
+    const validator = createCorsOriginValidator(
+      'https://cocart-group-delivery.vercel.app/, http://localhost:5173'
+    );
+    expect(validator(undefined)).toBe(true);
+    expect(validator('https://cocart-group-delivery.vercel.app')).toBe(true);
+    expect(validator('https://cocart-group-delivery.vercel.app/')).toBe(true);
+    expect(validator('https://cocart-group-delivery-git-main-shrutiyadav2005.vercel.app')).toBe(true);
+    expect(validator('http://localhost:5173')).toBe(true);
+    expect(validator('https://unrelated-app.vercel.app')).toBe(false);
+
+    let ready = false;
+    const warmingApp = createApp({
+      db,
+      isDbReady: () => ready,
+      waitForDb: async () => ready,
+    });
+
+    const healthDuringWarmup = await request(warmingApp.app).get('/api/health');
+    expect(healthDuringWarmup.status).toBe(200);
+    expect(healthDuringWarmup.body.dbReady).toBe(false);
+
+    const productsDuringWarmup = await request(warmingApp.app).get('/api/products');
+    expect(productsDuringWarmup.status).toBe(503);
+    expect(productsDuringWarmup.body.code).toBe('DB_WARMING_UP');
+
+    ready = true;
+    const productsAfterReady = await request(warmingApp.app).get('/api/products');
+    expect(productsAfterReady.status).toBe(200);
   });
 });

@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import { env } from './config/env.js';
+import { createCorsOriginValidator } from './config/env.js';
 import { DbClient } from './db/dbClient.js';
 import { createAuthMiddleware } from './middleware/auth.js';
 import { errorHandler } from './middleware/errorHandler.js';
@@ -50,17 +50,23 @@ export interface AppContext {
 export function createApp(options: {
   db: DbClient;
   emitter?: RealtimeEmitter;
+  isDbReady?: () => boolean;
+  waitForDb?: () => Promise<boolean>;
 }): AppContext {
   const { db } = options;
   const emitter = options.emitter ?? new NoopRealtimeEmitter();
+  const isDbReady = options.isDbReady ?? (() => true);
+  const waitForDb = options.waitForDb ?? (async () => true);
   const app = express();
 
-  const allowedOrigins = env.CORS_ORIGIN.split(',').map((s) => s.trim());
+  const isOriginAllowed = createCorsOriginValidator();
 
   app.use(helmet());
   app.use(
     cors({
-      origin: allowedOrigins.includes('*') ? true : allowedOrigins,
+      origin: (origin, callback) => {
+        callback(null, isOriginAllowed(origin));
+      },
       credentials: true,
     })
   );
@@ -97,11 +103,29 @@ export function createApp(options: {
   app.get('/api/health', (_req, res) => {
     res.json({
       status: 'ok',
+      dbReady: isDbReady(),
       service: 'cocart-backend',
       mode: db.mode,
       timestamp: new Date().toISOString(),
       charges: paymentService.getConfiguredCharges(),
     });
+  });
+
+  // Ensure DB initialization finishes before handling data routes after a cold start
+  app.use('/api', async (_req, res, next) => {
+    if (isDbReady()) {
+      next();
+      return;
+    }
+    const ready = await waitForDb();
+    if (!ready) {
+      res.status(503).json({
+        error: 'Database is warming up, please retry in a few seconds',
+        code: 'DB_WARMING_UP',
+      });
+      return;
+    }
+    next();
   });
 
   app.use('/api', createAuthRoutes(authService, notificationService, requireAuth));

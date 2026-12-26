@@ -814,7 +814,16 @@ export class GroupService {
         );
       }
 
-      const feeAmount = roundRupees(Number(payment?.shared_charge_share ?? 0));
+      const remainingActive = await tx.query<GroupMemberRecord>(
+        `SELECT * FROM group_members
+         WHERE group_id = $1 AND membership_status = 'ACTIVE' AND user_id <> $2`,
+        [groupId, userId]
+      );
+
+      const willCancelGroup = isCreator || remainingActive.length < MIN_GROUP_SIZE;
+      const feeAmount = willCancelGroup
+        ? 0
+        : roundRupees(Number(payment?.shared_charge_share ?? 0));
 
       if (feeAmount > 0) {
         await tx.execute(
@@ -840,20 +849,16 @@ export class GroupService {
         ]);
       }
 
-      await this.notifications.create(tx, {
-        userId,
-        type: 'CANCELLATION_FEE_RECORDED',
-        title: 'Cancellation Fee Recorded',
-        message: `You left the group after the joining deadline. A cancellation fee of ₹${feeAmount.toFixed(2)} has been added as PENDING for your next order.`,
-        metadata: { group_id: groupId, amount: feeAmount },
-      });
+      if (willCancelGroup) {
+        await this.notifications.create(tx, {
+          userId,
+          type: 'LEFT_GROUP_NO_FEE',
+          title: 'Left Group (No Cancellation Fee)',
+          message:
+            'You left the group. Because fewer than 2 members remained (or the host exited), the group was cancelled with ₹0 cancellation fee.',
+          metadata: { group_id: groupId, amount: 0 },
+        });
 
-      const remainingActive = await tx.query<GroupMemberRecord>(
-        `SELECT * FROM group_members WHERE group_id = $1 AND membership_status = 'ACTIVE'`,
-        [groupId]
-      );
-
-      if (isCreator || remainingActive.length < MIN_GROUP_SIZE) {
         const refundedUserIds = await this.paymentService.refundGroupPaidMembersInTx(
           tx,
           groupId,
@@ -862,12 +867,20 @@ export class GroupService {
             : 'Group cancelled because fewer than 2 members remained after a member withdrew.'
         );
         return {
-          feeCharged: feeAmount,
+          feeCharged: 0,
           groupStatus: 'CANCELLED',
           refundedUserIds,
           confirmedOrders: [],
         };
       }
+
+      await this.notifications.create(tx, {
+        userId,
+        type: 'CANCELLATION_FEE_RECORDED',
+        title: 'Cancellation Fee Recorded',
+        message: `You left the 3-member group after the joining deadline while the remaining members continued. A cancellation fee of ₹${feeAmount.toFixed(2)} has been added as PENDING for your next order.`,
+        metadata: { group_id: groupId, amount: feeAmount },
+      });
 
       await this.paymentService.recalculateUnpaidGroupSharesInTx(tx, groupId);
 

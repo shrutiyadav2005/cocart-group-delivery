@@ -340,40 +340,60 @@ export const FinalPaymentPage: React.FC = () => {
                     Simulated prototype payment (no real card charged)
                   </span>
 
-                  {!confirmWithdraw ? (
-                    <button
-                      onClick={() => setConfirmWithdraw(true)}
-                      className="inline-flex items-center gap-1 text-xs font-bold text-red-600 hover:text-red-700"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      Withdraw (Fee applies)
-                    </button>
-                  ) : (
-                    <div className="flex items-center gap-2">
+                  {(() => {
+                    const activeCount = summary.members_payment_progress.filter(
+                      (m) => m.membership_status === 'ACTIVE'
+                    ).length;
+                    const feeWillApply = activeCount >= 3;
+                    return !confirmWithdraw ? (
                       <button
-                        onClick={() => setConfirmWithdraw(false)}
-                        className="text-xs font-semibold text-slate-500"
+                        onClick={() => setConfirmWithdraw(true)}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-red-600 hover:text-red-700"
                       >
-                        Cancel
+                        <LogOut className="w-3.5 h-3.5" />
+                        {feeWillApply ? 'Withdraw (Fee applies)' : 'Withdraw (No fee)'}
                       </button>
-                      <button
-                        onClick={() => void handleWithdrawAfterDeadline()}
-                        disabled={paying === 'LEAVE'}
-                        className="px-3 py-1 rounded-lg bg-red-600 text-white text-xs font-bold"
-                      >
-                        Confirm ({formatCurrency(summary.shared_charge_share)} fee)
-                      </button>
-                    </div>
-                  )}
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => setConfirmWithdraw(false)}
+                          className="text-xs font-semibold text-slate-500"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          onClick={() => void handleWithdrawAfterDeadline()}
+                          disabled={paying === 'LEAVE'}
+                          className="px-3 py-1 rounded-lg bg-red-600 text-white text-xs font-bold"
+                        >
+                          {feeWillApply
+                            ? `Confirm (${formatCurrency(summary.shared_charge_share)} fee)`
+                            : 'Confirm Withdraw (₹0 fee)'}
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {confirmWithdraw && (
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2 text-xs text-amber-900">
                     <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                     <span>
-                      Leaving after the joining deadline records{' '}
-                      <strong>{formatCurrency(summary.shared_charge_share)}</strong> as a PENDING
-                      cancellation fee on your next order.
+                      {summary.members_payment_progress.filter(
+                        (m) => m.membership_status === 'ACTIVE'
+                      ).length >= 3 ? (
+                        <>
+                          Leaving a 3-member group after the joining deadline while the remaining
+                          members continue records{' '}
+                          <strong>{formatCurrency(summary.shared_charge_share)}</strong> as a
+                          PENDING cancellation fee on your next order.
+                        </>
+                      ) : (
+                        <>
+                          Because only 2 members are in this group, leaving will cancel the group
+                          and refund any paid member with <strong>₹0 cancellation fee</strong>.
+                        </>
+                      )}
                     </span>
                   </div>
                 )}

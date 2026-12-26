@@ -211,6 +211,17 @@ export class PaymentService {
       refundedUserIds.push(p.user_id);
     }
 
+    await tx.execute(
+      `UPDATE cancellation_fees SET status = 'WAIVED'
+       WHERE group_id = $1 AND status = 'PENDING'`,
+      [groupId]
+    );
+    await tx.execute(
+      `UPDATE group_members SET cancellation_status = 'LEFT_FREE'
+       WHERE group_id = $1 AND cancellation_status = 'FEE_PENDING'`,
+      [groupId]
+    );
+
     await tx.execute(`UPDATE groups SET status = 'CANCELLED' WHERE id = $1`, [groupId]);
     return refundedUserIds;
   }

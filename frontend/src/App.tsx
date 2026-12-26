@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { wakeBackend } from './lib/api';
 import { AuthProvider } from './context/AuthContext';
 import { CartProvider } from './context/CartContext';
 import { SocketProvider } from './context/SocketContext';
@@ -29,6 +30,10 @@ import { ProfilePage } from './pages/ProfilePage';
 import { CancellationFeesPage } from './pages/CancellationFeesPage';
 
 export const App: React.FC = () => {
+  useEffect(() => {
+    void wakeBackend();
+  }, []);
+
   return (
     <BrowserRouter>
       <AuthProvider>

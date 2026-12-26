@@ -385,10 +385,16 @@ export const GroupDashboardPage: React.FC = () => {
                       Need to exit? Leaving <strong>before</strong> the joining timer expires incurs{' '}
                       <strong className="text-fresh-700">₹0 cancellation fee</strong>.
                     </span>
-                  ) : (
+                  ) : group.approved_members_count >= 3 ? (
                     <span className="text-red-700 font-medium">
-                      Leaving <strong>after</strong> the joining deadline adds your share of
-                      delivery charges as a PENDING cancellation fee to your next order.
+                      Leaving a 3-member group <strong>after</strong> the joining deadline while the
+                      other 2 continue adds your share of delivery charges as a PENDING cancellation
+                      fee to your next order.
+                    </span>
+                  ) : (
+                    <span>
+                      Only 2 members are in this group. Leaving now cancels the group and refunds
+                      any paid member with <strong className="text-fresh-700">₹0 penalty</strong>.
                     </span>
                   )}
                 </div>

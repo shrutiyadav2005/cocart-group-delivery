@@ -2,7 +2,7 @@ import { Server as HttpServer } from 'node:http';
 import { Server as SocketIOServer, Socket } from 'socket.io';
 import { DbClient } from '../db/dbClient.js';
 import { AuthUser, verifyAuthToken } from '../middleware/auth.js';
-import { env } from '../config/env.js';
+import { createCorsOriginValidator } from '../config/env.js';
 
 export interface RealtimeEmitter {
   emitToUser(userId: string, event: string, payload: unknown): void;
@@ -42,11 +42,13 @@ export function attachSocketServer(
   httpServer: HttpServer,
   db: DbClient
 ): { io: SocketIOServer; emitter: SocketRealtimeEmitter } {
-  const allowedOrigins = env.CORS_ORIGIN.split(',').map((s) => s.trim());
+  const isOriginAllowed = createCorsOriginValidator();
 
   const io = new SocketIOServer(httpServer, {
     cors: {
-      origin: allowedOrigins.includes('*') ? true : allowedOrigins,
+      origin: (origin, callback) => {
+        callback(null, isOriginAllowed(origin));
+      },
       credentials: true,
     },
   });

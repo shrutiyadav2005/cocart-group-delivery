@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Apple,
@@ -20,7 +20,7 @@ import {
 import { ProductCard } from '../components/ProductCard';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
-import { api } from '../lib/api';
+import { api, extractErrorMessage } from '../lib/api';
 import { formatCurrency } from '../lib/format';
 import { GroupDetail, Product } from '../types';
 
@@ -47,25 +47,34 @@ export const HomePage: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [activeGroup, setActiveGroup] = useState<GroupDetail | null>(null);
+
+  const loadProducts = useCallback(async (isCancelled?: () => boolean) => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await api.get<{ categories: string[]; products: Product[] }>('/products');
+      if (!isCancelled?.()) {
+        setCategories(res.data.categories);
+        setProducts(res.data.products);
+      }
+    } catch (err) {
+      if (!isCancelled?.()) {
+        setLoadError(extractErrorMessage(err, 'Unable to load products right now.'));
+      }
+    } finally {
+      if (!isCancelled?.()) setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      try {
-        const res = await api.get<{ categories: string[]; products: Product[] }>('/products');
-        if (!cancelled) {
-          setCategories(res.data.categories);
-          setProducts(res.data.products);
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
+    void loadProducts(() => cancelled);
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [loadProducts]);
 
   useEffect(() => {
     if (!user || user.role !== 'student') {
@@ -321,6 +330,16 @@ export const HomePage: React.FC = () => {
                 className="h-64 rounded-2xl bg-white border border-slate-200 animate-pulse"
               />
             ))}
+          </div>
+        ) : loadError ? (
+          <div className="bg-white rounded-2xl border border-rose-200 p-10 text-center shadow-card space-y-3">
+            <p className="text-sm font-bold text-slate-800">{loadError}</p>
+            <button
+              onClick={() => void loadProducts()}
+              className="inline-flex items-center gap-2 rounded-xl bg-instamart-700 hover:bg-instamart-800 text-white text-xs font-extrabold px-4 py-2.5 transition"
+            >
+              Retry Loading Products
+            </button>
           </div>
         ) : filteredProducts.length === 0 ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center shadow-card">
